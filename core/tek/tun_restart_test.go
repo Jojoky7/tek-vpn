@@ -9,9 +9,7 @@ import (
 	xtun "github.com/xtls/xray-core/proxy/tun"
 )
 
-// Xray never closes its tun inbound, so a second start in the same process
-// used to fail: "device or resource busy" on Linux, ERROR_ALREADY_INITIALIZED
-// on Windows. The engine closes the tunnel itself.
+// A second TUN start in the same process must succeed cleanly after Stop().
 func TestTunCanStartAgain(t *testing.T) {
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
 		t.Skip("needs root on Linux to create a tun device")
@@ -34,9 +32,12 @@ func TestTunCanStartAgain(t *testing.T) {
 	}
 }
 
-// The fields closeTun reads must still exist after an Xray update.
+// The fields TunLUID reads must still exist after an Xray update.
 func TestTunPrivateFields(t *testing.T) {
 	h := reflect.TypeOf(xtun.Handler{})
+	if _, ok := h.FieldByName("tun"); !ok {
+		t.Fatal("tun.Handler has no tun field")
+	}
 	if _, ok := h.FieldByName("stack"); !ok {
 		t.Fatal("tun.Handler has no stack field")
 	}

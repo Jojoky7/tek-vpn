@@ -53,10 +53,6 @@ type bypassRoutes struct {
 
 var bypass = &bypassRoutes{}
 
-// cgnat is the carrier-grade NAT range, which Tailscale and similar
-// networks use on their own interfaces.
-var cgnat = netip.MustParsePrefix("100.64.0.0/10")
-
 // arm starts adding host routes through the uplink. skip lists the routes
 // set up with the tunnel itself.
 func (b *bypassRoutes) arm(up uplink, skip []netip.Addr) {
@@ -90,9 +86,7 @@ func (b *bypassRoutes) disarm() {
 }
 
 func (b *bypassRoutes) route(ip netip.Addr) {
-	if !ip.Is4() || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
-		ip.IsMulticast() || ip.IsUnspecified() || cgnat.Contains(ip) ||
-		ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+	if !needsDirectRoute(ip) {
 		return
 	}
 	b.mu.Lock()

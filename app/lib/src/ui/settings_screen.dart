@@ -194,6 +194,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       subtitle: Text('Xray-core $_xray · ${Platform.operatingSystem}'),
                       onTap: () => _versionTapped(app),
                     ),
+                    if (app.updates != null) ...[
+                      const Divider(indent: 16, endIndent: 16),
+                      _UpdateTile(app: app),
+                    ],
                     if (sub?.info.supportUrl != null) ...[
                       const Divider(indent: 16, endIndent: 16),
                       ListTile(
@@ -292,5 +296,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
     if (yes == true && context.mounted) await AppScope.read(context).removeSubscription();
+  }
+}
+
+class _UpdateTile extends StatelessWidget {
+  const _UpdateTile({required this.app});
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.current;
+    final update = app.availableUpdate;
+    final progress = app.updateProgress;
+    final pct = progress == null ? -1 : (progress * 100).round();
+
+    String title;
+    String? subtitle;
+    Widget? trailing;
+    VoidCallback? onTap;
+
+    if (app.updating) {
+      title = app.installingUpdate ? s.updateInstalling : s.updateDownloading(pct);
+      trailing = SizedBox(
+        width: 20,
+        height: 20,
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          value: app.installingUpdate ? null : progress,
+        ),
+      );
+    } else if (app.checkingUpdate) {
+      title = s.checkingUpdates;
+      trailing = const SizedBox(
+        width: 20,
+        height: 20,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      );
+    } else if (update != null) {
+      title = s.updateAvailable(update.version);
+      subtitle = app.updateError != null ? s.updateFailed : null;
+      trailing = FilledButton.tonal(
+        onPressed: () => app.installAvailableUpdate(),
+        child: Text(s.updateNow),
+      );
+      onTap = () => app.installAvailableUpdate();
+    } else {
+      title = s.checkUpdates;
+      if (app.updateError != null) {
+        subtitle = s.updateCheckFailed;
+      } else if (app.updateUpToDate) {
+        subtitle = s.upToDate;
+      }
+      trailing = const Icon(Icons.refresh_rounded, size: 20);
+      onTap = () => app.checkForUpdates();
+    }
+
+    return ListTile(
+      leading: const Icon(Icons.system_update_alt_rounded),
+      title: Text(title),
+      subtitle: subtitle == null ? null : Text(subtitle),
+      trailing: trailing,
+      onTap: onTap,
+    );
   }
 }

@@ -47,6 +47,7 @@ class Storage {
   static const _kAccount = 'account';
   static const _kTrayHint = 'trayHintShown';
   static const _kTileOffered = 'tileOffered';
+  static const _kDismissedUpdate = 'dismissedUpdateVersion';
 
   bool get trayHintShown => _prefs.getBool(_kTrayHint) ?? false;
 
@@ -56,6 +57,12 @@ class Storage {
   bool get tileOffered => _prefs.getBool(_kTileOffered) ?? false;
 
   Future<void> setTileOffered() => _prefs.setBool(_kTileOffered, true);
+
+  String? get dismissedUpdateVersion => _prefs.getString(_kDismissedUpdate);
+
+  Future<void> setDismissedUpdateVersion(String? v) => v == null
+      ? _prefs.remove(_kDismissedUpdate)
+      : _prefs.setString(_kDismissedUpdate, v);
 
   Subscription? get subscription {
     final raw = _prefs.getString(_kSubscription);

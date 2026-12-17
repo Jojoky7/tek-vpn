@@ -167,6 +167,10 @@ func setupTun(name string, up uplink, servers []netip.Addr, opts tunOptions) (*t
 		}
 	}
 
+	// From here on, every address Xray dials gets a host route like the
+	// servers' (see bypass_darwin.go).
+	bypass.arm(up, servers)
+
 	nets := []string{"0.0.0.0/1", "128.0.0.0/1"}
 	for _, n := range nets {
 		if _, err := run("/sbin/route", "-q", "-n", "add", "-net", n, "-interface", name); err != nil {
@@ -204,6 +208,7 @@ func flushDNSCache() {
 }
 
 func teardownTun(st *tunState) {
+	bypass.disarm()
 	if st.DNSService != "" && len(st.SavedDNS) > 0 {
 		args := append([]string{"-setdnsservers", st.DNSService}, st.SavedDNS...)
 		_, _ = run("/usr/sbin/networksetup", args...)

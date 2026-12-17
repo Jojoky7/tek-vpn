@@ -13,7 +13,7 @@ permissions:
 
 env:
   FLUTTER_VERSION: 3.47.8
-  GO_VERSION: 1.26.10
+  GO_VERSION: '1.27'
   # https://www.wintun.net, the official build
   WINTUN_URL: https://www.wintun.net/builds/wintun-0.14.1.zip
   WINTUN_SHA256: 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
@@ -121,13 +121,10 @@ jobs:
         env:
           CGO_ENABLED: '0'
         run: |
-          # Xray with process lookup for macOS, for apps that go around the
-          # VPN or through it (see core/darwinproc).
-          export GOWORK="$(TMPDIR="$RUNNER_TEMP" _xray/workspace.sh)"
+          # Xray 26.11+ includes native macOS process lookup (common/net/find_process_darwin.go).
           for arch in arm64 amd64; do
             GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" -o ../dist/core/tek-core-$arch ./cmd/tek-core
           done
-          grep -q -a darwinproc.Search ../dist/core/tek-core-arm64
           lipo -create -output ../dist/core/tek-core ../dist/core/tek-core-arm64 ../dist/core/tek-core-amd64
           lipo -info ../dist/core/tek-core
 
@@ -136,23 +133,89 @@ jobs:
         run: flutter build macos --release --build-name "$VERSION" --build-number "$BUILD"
 
       - name: Bundle and sign
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
         run: |
+          set -euo pipefail
           APP=app/build/macos/Build/Products/Release/Tek.app
           cp dist/core/tek-core "$APP/Contents/MacOS/tek-core"
           chmod 755 "$APP/Contents/MacOS/tek-core"
-          # Ad-hoc signature: enough for macOS to run it; the person allows
-          # the app once in Privacy & Security.
-          codesign --force --sign - "$APP/Contents/MacOS/tek-core"
-          codesign --force --sign - --entitlements app/macos/Runner/Release.entitlements "$APP"
+
+          SIGN_ID="-"
+          EXTRA_ARGS=""
+          if [ -n "${MACOS_CERTIFICATE_P12:-}" ] && [ -n "${MACOS_CERTIFICATE_PASSWORD:-}" ]; then
+            KEYCHAIN="$RUNNER_TEMP/tek-signing.keychain-db"
+            KEYCHAIN_PASS="$(openssl rand -hex 16)"
+            CERT_FILE="$RUNNER_TEMP/cert.p12"
+            echo "$MACOS_CERTIFICATE_P12" | base64 --decode > "$CERT_FILE"
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+            security import "$CERT_FILE" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+            security list-keychain -d user -s "$KEYCHAIN"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN"
+            if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
+              SIGN_ID="$MACOS_SIGN_IDENTITY"
+            else
+              SIGN_ID="$(security find-identity -v -p codesigning "$KEYCHAIN" | awk -F\" '/Developer ID Application/ {print $2; exit}')"
+            fi
+            EXTRA_ARGS="--options runtime --timestamp"
+            echo "Signing with Developer ID: $SIGN_ID"
+          else
+            echo "No Developer ID secrets set; using ad-hoc signature"
+          fi
+
+          # Sign nested binaries and frameworks bottom-up for a consistent bundle seal.
+          find "$APP/Contents/Frameworks" -type f \( -name "*.dylib" -o -perm -111 \) -print0 | while IFS= read -r -d '' bin; do
+            codesign --force --sign "$SIGN_ID" $EXTRA_ARGS "$bin"
+          done
+          find "$APP/Contents/Frameworks" -maxdepth 1 -name "*.framework" -print0 | while IFS= read -r -d '' fw; do
+            codesign --force --sign "$SIGN_ID" $EXTRA_ARGS "$fw"
+          done
+          codesign --force --sign "$SIGN_ID" $EXTRA_ARGS "$APP/Contents/MacOS/tek-core"
+          codesign --force --sign "$SIGN_ID" $EXTRA_ARGS --entitlements app/macos/Runner/Release.entitlements "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           lipo -info "$APP/Contents/MacOS/Tek"
 
       - name: Disk image
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
         run: |
+          set -euo pipefail
           mkdir -p dmg
           cp -R app/build/macos/Build/Products/Release/Tek.app dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname Tek -srcfolder dmg -ov -format UDZO "dist/Tek-$VERSION-macos.dmg"
+          cat <<'EOF' | sed 's/^          //' > "dmg/Если не открывается.txt"
+          Если macOS пишет «Не удалось открыть Tek» или «Приложение повреждено»:
+
+          1. Перетащите Tek.app в папку «Программы» (Applications).
+          2. Откройте приложение «Терминал» и выполните одну команду:
+
+             xattr -cr /Applications/Tek.app
+
+          3. После этого откройте Tek обычным двойным кликом.
+             (Либо установите Tek в одну команду без предупреждения Gatekeeper:
+             curl -fsSL https://tekvpn.com/install-mac.sh | sh)
+
+          Дальнейшие обновления Tek устанавливает сам внутри приложения.
+          EOF
+          DMG="dist/Tek-$VERSION-macos.dmg"
+          hdiutil create -volname Tek -srcfolder dmg -ov -format UDZO "$DMG"
+
+          if [ -n "${MACOS_CERTIFICATE_P12:-}" ] && [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+            xcrun notarytool submit "$DMG" \
+              --apple-id "$APPLE_ID" \
+              --password "$APPLE_APP_PASSWORD" \
+              --team-id "$APPLE_TEAM_ID" \
+              --wait
+            xcrun stapler staple "$DMG"
+            xcrun stapler validate "$DMG"
+          fi
           ls -la dist
 
       - uses: actions/upload-artifact@v4

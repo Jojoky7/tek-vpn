@@ -1,7 +1,8 @@
 # Tek
 
 VPN-приложение TekVPN для Android, Windows и macOS. Подключается по ссылке
-подписки tekvpn.com. Внутри Xray 26.3.27.
+подписки tekvpn.com. Внутри Xray 26.11.9, встроенное автообновление через
+`tekvpn.com/api/v1/apps/latest` (с проверкой SHA-256).
 
 ## Скачать Tek 1.2.1
 
@@ -33,7 +34,7 @@ VPN-приложение TekVPN для Android, Windows и macOS. Подключ
         ↓
 Слой подключения: подписка, выбор страны, пинг, конфиг Xray
         ↓
-Ядро: Xray 26.3.27 (адаптер, чтобы позже добавить второе ядро)
+Ядро: Xray 26.11.9 (встроенный TCP/IP стек TUN без gVisor)
         ↓
 Android: Xray в процессе приложения, VpnService отдаёт ему TUN
 Windows: tek-core.exe, системный прокси или «весь трафик» через wintun
@@ -68,11 +69,7 @@ sudo rm -r "/Library/Application Support/Tek"
 - Приложения. На Android их оставляет вне VPN сама VpnService. На
   компьютерах это правила Xray по программе (`process`): на Windows по имени
   (`Telegram.exe`), на macOS по папке приложения
-  (`/Applications/Telegram.app/`). Xray 26.3.27 умеет узнавать программу
-  соединения только на Windows и Linux; для macOS `tek-core` собирается с
-  копией Xray, в которую добавлен `core/_xray/common/net/find_process_darwin.go`
-  (поиск по `net.inet.*.pcblist_n`, код в `core/darwinproc`). Копию готовит
-  `core/_xray/workspace.sh`.
+  (`/Applications/Telegram.app/`), используя встроенный поиск процессов Xray 26.11+.
 
 Настройки для разработчиков (фрагментация, блокировка QUIC, подробный журнал,
 журнал) спрятаны: раздел появляется после пяти нажатий на версию в
@@ -80,7 +77,7 @@ sudo rm -r "/Library/Application Support/Tek"
 
 ## Сборка
 
-Нужны Flutter 3.47.8, Go 1.26.
+Нужны Flutter 3.47.8, Go 1.27.
 
 - Android: `tool/build-android-core.sh`, затем в `app/`:
   `flutter build apk --release --target-platform android-arm,android-arm64`.
@@ -89,8 +86,11 @@ sudo rm -r "/Library/Application Support/Tek"
 - Windows и macOS: GitHub Actions, workflow **Desktop**. Запуск вручную
   (Actions → Desktop → Run workflow) кладёт файлы в артефакты сборки. Тег
   `v1.2.3` дополнительно публикует их в Releases. `tek-core` для macOS
-  вручную: `GOWORK="$(_xray/workspace.sh)" GOOS=darwin go build ./cmd/tek-core`
-  в `core/`.
+  вручную: `GOOS=darwin go build ./cmd/tek-core` в `core/`.
+  Для подписи и нотаризации macOS-сборок (при наличии аккаунта Apple Developer)
+  можно задать GitHub Secrets: `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD`,
+  `APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID`. Без них собирается ad-hoc
+  сборка (быстрая установка на Mac без Gatekeeper: `curl -fsSL https://tekvpn.com/install-mac.sh | sh`).
 - Иконки: `python3 tool/brand/make_icons.py` рисует их все заново.
 - Выпуск: файлы новой версии кладутся в ветку `releases`, в папку с номером
   версии вместе с SHA256SUMS.txt, и описываются в README этой ветки. Ветка

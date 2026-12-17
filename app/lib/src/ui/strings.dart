@@ -199,6 +199,17 @@ class S {
   String get emptyLog => t('Журнал пуст', 'The log is empty');
   String get about => t('О приложении', 'About');
   String get version => t('Версия', 'Version');
+  String get updates => t('Обновление', 'Updates');
+  String get checkUpdates => t('Проверить обновления', 'Check for updates');
+  String get checkingUpdates => t('Проверка обновлений…', 'Checking for updates…');
+  String get upToDate => t('Установлена последняя версия', 'You have the latest version');
+  String updateAvailable(String ver) => t('Доступна версия $ver', 'Version $ver is available');
+  String get updateNow => t('Обновить', 'Update');
+  String updateDownloading(int percent) =>
+      percent >= 0 ? t('Загрузка обновления ($percent%)…', 'Downloading update ($percent%)…') : t('Загрузка обновления…', 'Downloading update…');
+  String get updateInstalling => t('Установка обновления…', 'Installing update…');
+  String get updateFailed => t('Не удалось обновить приложение', 'Could not update the app');
+  String get updateCheckFailed => t('Не удалось проверить обновления', 'Could not check for updates');
   String get support => t('Поддержка', 'Support');
   String get language => t('Язык', 'Language');
   String get languageSystem => t('Как в системе', 'System');

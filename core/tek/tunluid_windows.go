@@ -19,11 +19,14 @@ func (e *Engine) TunLUID() (uint64, error) {
 		return 0, errors.New("not running")
 	}
 	for _, h := range tunInbounds(e.inst) {
-		stack := private(reflect.ValueOf(h), "stack")
-		if stack == nil {
-			continue
+		// Xray 26.10+ keeps the Tun device directly on Handler.tun;
+		// older versions kept it on Handler.stack.tun.
+		device := private(reflect.ValueOf(h), "tun")
+		if device == nil {
+			if stack := private(reflect.ValueOf(h), "stack"); stack != nil {
+				device = private(reflect.ValueOf(stack), "tun")
+			}
 		}
-		device := private(reflect.ValueOf(stack), "tun")
 		if device == nil {
 			continue
 		}

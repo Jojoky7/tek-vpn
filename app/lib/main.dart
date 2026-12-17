@@ -13,6 +13,7 @@ import 'src/core/engine.dart';
 import 'src/desktop.dart';
 import 'src/services/storage.dart';
 import 'src/services/subscription_service.dart';
+import 'src/services/update_service.dart';
 import 'src/state/app_state.dart';
 import 'src/ui/app_scope.dart';
 import 'src/ui/home_screen.dart';
@@ -56,6 +57,9 @@ Future<void> main(List<String> args) async {
     storage: storage,
     subscriptions: SubscriptionService(info.version),
     isAndroid: Platform.isAndroid,
+    updates: UpdateService(currentVersion: info.version),
+    updatesDir: Directory('${support.path}${Platform.pathSeparator}updates'),
+    onExitForUpdate: desktop ? () async => await windowShell?.exitForUpdate() : null,
   );
   state = app;
   await app.init();

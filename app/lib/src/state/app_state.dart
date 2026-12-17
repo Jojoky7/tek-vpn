@@ -11,6 +11,7 @@ import '../services/desktop_apps.dart';
 import '../services/settings.dart';
 import '../services/storage.dart';
 import '../services/subscription_service.dart';
+import '../services/update_service.dart';
 import '../xray/config_builder.dart';
 import '../xray/ru_sites.dart';
 
@@ -31,12 +32,18 @@ class AppState extends ChangeNotifier {
     required this.storage,
     required this.subscriptions,
     required this.isAndroid,
+    this.updates,
+    this.updatesDir,
+    this.onExitForUpdate,
   });
 
   final TekEngine engine;
   final Storage storage;
   final SubscriptionService subscriptions;
   final bool isAndroid;
+  final UpdateService? updates;
+  final Directory? updatesDir;
+  final Future<void> Function()? onExitForUpdate;
 
   Subscription? subscription;
   Settings settings = const Settings();
@@ -62,10 +69,25 @@ class AppState extends ChangeNotifier {
 
   AppError? error;
 
+  AppUpdate? availableUpdate;
+  bool checkingUpdate = false;
+  bool updating = false;
+  bool installingUpdate = false;
+  double? updateProgress;
+  String? updateError;
+  bool updateUpToDate = false;
+
+  bool get showUpdateBanner =>
+      updating ||
+      (availableUpdate != null &&
+          storage.dismissedUpdateVersion != availableUpdate!.version);
+
   ApiProxy? _api;
   StreamSubscription<EngineStatus>? _statusSub;
   Timer? _healthTimer;
   Timer? _refreshTimer;
+  Timer? _updateTimer;
+  Timer? _initialUpdateTimer;
   int _lastUp = 0, _lastDown = 0;
   DateTime? _lastTraffic;
   int _healthFailures = 0;
@@ -147,6 +169,15 @@ class AppState extends ChangeNotifier {
         unawaited(refreshSubscription(silent: true));
       }
     });
+
+    if (updates != null) {
+      _initialUpdateTimer = Timer(const Duration(seconds: 3), () {
+        unawaited(checkForUpdates(silent: true));
+      });
+      _updateTimer = Timer.periodic(const Duration(hours: 6), (_) {
+        unawaited(checkForUpdates(silent: true));
+      });
+    }
   }
 
   Future<void> _checkIfStale() async {
@@ -596,6 +627,96 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  // --- updates ---------------------------------------------------------
+
+  Future<void> checkForUpdates({bool silent = false}) async {
+    final svc = updates;
+    if (svc == null || checkingUpdate || updating) return;
+    checkingUpdate = true;
+    if (!silent) {
+      updateError = null;
+      updateUpToDate = false;
+    }
+    notifyListeners();
+    try {
+      final found = await svc.check(via: _api);
+      availableUpdate = found;
+      updateError = null;
+      if (!silent) updateUpToDate = found == null;
+    } catch (e) {
+      if (!silent) updateError = '$e';
+    } finally {
+      checkingUpdate = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> dismissUpdateBanner() async {
+    final ver = availableUpdate?.version;
+    if (ver == null) return;
+    await storage.setDismissedUpdateVersion(ver);
+    notifyListeners();
+  }
+
+  Future<void> installAvailableUpdate() async {
+    final svc = updates;
+    final update = availableUpdate;
+    if (svc == null || update == null || updating) return;
+    updating = true;
+    installingUpdate = false;
+    updateProgress = isAndroid ? null : 0;
+    updateError = null;
+    notifyListeners();
+    try {
+      File? file;
+      if (!isAndroid) {
+        final dir = updatesDir ??
+            Directory('${Directory.systemTemp.path}${Platform.pathSeparator}tek-updates');
+        file = await svc.download(
+          update,
+          dir,
+          via: _api,
+          onProgress: (received, total) {
+            final next = total > 0 ? (received / total).clamp(0.0, 1.0) : null;
+            if (next == null ||
+                updateProgress == null ||
+                (next - updateProgress!).abs() >= 0.01 ||
+                next == 1.0) {
+              updateProgress = next;
+              notifyListeners();
+            }
+          },
+        );
+      }
+
+      installingUpdate = true;
+      notifyListeners();
+
+      if (!isAndroid) {
+        if (conn != ConnState.disconnected) {
+          await disconnect().timeout(const Duration(seconds: 15), onTimeout: () {});
+        }
+        await engine.dispose().timeout(const Duration(seconds: 6), onTimeout: () {});
+      }
+
+      final shouldExit = await svc.apply(update, file);
+      if (shouldExit) {
+        if (onExitForUpdate != null) {
+          await onExitForUpdate!();
+        } else {
+          exit(0);
+        }
+      }
+    } catch (e) {
+      updateError = '$e';
+    } finally {
+      updating = false;
+      installingUpdate = false;
+      updateProgress = null;
+      notifyListeners();
+    }
+  }
+
   void clearError() {
     if (error == null) return;
     error = null;
@@ -607,6 +728,8 @@ class AppState extends ChangeNotifier {
     _statusSub?.cancel();
     _healthTimer?.cancel();
     _refreshTimer?.cancel();
+    _initialUpdateTimer?.cancel();
+    _updateTimer?.cancel();
     super.dispose();
   }
 }

@@ -80,11 +80,26 @@ class DesktopShell with WindowListener, TrayListener {
     await trayManager.setIcon(
       Platform.isWindows ? 'assets/tray/tray.ico' : 'assets/tray/tray_template.png',
       isTemplate: Platform.isMacOS,
-    );
-    await trayManager.setToolTip('Tek');
+    ).catchError((_) {});
+    await trayManager.setToolTip('Tek').catchError((_) {});
     trayManager.addListener(this);
     app.addListener(_updateMenu);
-    await _updateMenu();
+    await _updateMenu().catchError((_) {});
+  }
+
+  /// Quits without re-disconnecting if the caller already stopped the engine
+  /// (e.g. right before launching an in-app update installer).
+  Future<void> exitForUpdate() async {
+    if (_quitting) return;
+    _quitting = true;
+    try {
+      await trayManager.destroy();
+      await windowManager.setPreventClose(false);
+      await windowManager.destroy();
+    } catch (_) {
+    } finally {
+      exit(0);
+    }
   }
 
   ConnState? _menuState;

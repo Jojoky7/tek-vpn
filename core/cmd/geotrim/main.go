@@ -21,7 +21,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/xtls/xray-core/app/router"
+	"github.com/xtls/xray-core/common/geodata"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -75,7 +75,7 @@ type list struct {
 	inclusions []inclusion
 }
 
-func buildSites(dir string, names []string) (*router.GeoSiteList, error) {
+func buildSites(dir string, names []string) (*geodata.GeoSiteList, error) {
 	lists := map[string]*list{}
 	get := func(name string) *list {
 		if lists[name] == nil {
@@ -96,25 +96,25 @@ func buildSites(dir string, names []string) (*router.GeoSiteList, error) {
 		}
 	}
 
-	out := &router.GeoSiteList{}
+	out := &geodata.GeoSiteList{}
 	for _, name := range names {
 		name = strings.ToUpper(strings.TrimSpace(name))
 		rules, err := resolve(lists, name, map[string]bool{})
 		if err != nil {
 			return nil, err
 		}
-		site := &router.GeoSite{CountryCode: name}
+		site := &geodata.GeoSite{Code: name}
 		for _, r := range trim(rules) {
-			d := &router.Domain{Value: r.value}
+			d := &geodata.Domain{Value: r.value}
 			switch r.typ {
 			case "domain":
-				d.Type = router.Domain_Domain
+				d.Type = geodata.Domain_Domain
 			case "full":
-				d.Type = router.Domain_Full
+				d.Type = geodata.Domain_Full
 			case "keyword":
-				d.Type = router.Domain_Plain
+				d.Type = geodata.Domain_Substr
 			case "regexp":
-				d.Type = router.Domain_Regex
+				d.Type = geodata.Domain_Regex
 			}
 			site.Domain = append(site.Domain, d)
 		}
@@ -276,7 +276,7 @@ var privateNets = []string{
 
 type ipRange struct{ from, to netip.Addr }
 
-func buildIPs(ripeFile, country string) (*router.GeoIPList, error) {
+func buildIPs(ripeFile, country string) (*geodata.GeoIPList, error) {
 	f, err := os.Open(ripeFile)
 	if err != nil {
 		return nil, err
@@ -319,17 +319,17 @@ func buildIPs(ripeFile, country string) (*router.GeoIPList, error) {
 		return nil, fmt.Errorf("no %s addresses in %s", country, ripeFile)
 	}
 
-	countryIP := &router.GeoIP{CountryCode: country}
+	countryIP := &geodata.GeoIP{Code: country}
 	for _, p := range toPrefixes(merge(ranges)) {
-		countryIP.Cidr = append(countryIP.Cidr, &router.CIDR{Ip: p.Addr().AsSlice(), Prefix: uint32(p.Bits())})
+		countryIP.Cidr = append(countryIP.Cidr, &geodata.CIDR{Ip: p.Addr().AsSlice(), Prefix: uint32(p.Bits())})
 	}
-	private := &router.GeoIP{CountryCode: "PRIVATE"}
+	private := &geodata.GeoIP{Code: "PRIVATE"}
 	for _, s := range privateNets {
 		p := netip.MustParsePrefix(s)
-		private.Cidr = append(private.Cidr, &router.CIDR{Ip: p.Addr().AsSlice(), Prefix: uint32(p.Bits())})
+		private.Cidr = append(private.Cidr, &geodata.CIDR{Ip: p.Addr().AsSlice(), Prefix: uint32(p.Bits())})
 	}
 	fmt.Printf("%s: %d networks, PRIVATE: %d networks\n", country, len(countryIP.Cidr), len(private.Cidr))
-	return &router.GeoIPList{Entry: []*router.GeoIP{countryIP, private}}, nil
+	return &geodata.GeoIPList{Entry: []*geodata.GeoIP{countryIP, private}}, nil
 }
 
 func toInt(a netip.Addr) *big.Int { return new(big.Int).SetBytes(a.AsSlice()) }

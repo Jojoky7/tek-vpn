@@ -13,14 +13,6 @@ import (
 	xtun "github.com/xtls/xray-core/proxy/tun"
 )
 
-// Xray 26.3.27 opens the tun device when the instance is built and never
-// closes it: the tun inbound has no Close. The device then stays open in
-// the process, and the next start fails to open it again ("device or
-// resource busy" on Linux, ERROR_ALREADY_INITIALIZED from Wintun on
-// Windows). The engine closes it itself, through fields Xray keeps private.
-
-type closer interface{ Close() error }
-
 // tunInbounds lists the tun inbounds of an instance. Call it before the
 // instance is closed: closing forgets the handlers.
 func tunInbounds(inst *core.Instance) []*xtun.Handler {
@@ -41,18 +33,14 @@ func tunInbounds(inst *core.Instance) []*xtun.Handler {
 	return out
 }
 
-// closeTun stops the inbound's network stack and closes its device.
+// closeTun closes a tun inbound handler if Xray's own Close left it open.
+// Since Xray 26.4+ xtun.Handler implements Close() itself and AlwaysOnInboundHandler
+// calls it during instance shutdown, calling Close() here is an idempotent safety net.
 func closeTun(h *xtun.Handler) {
-	stack, _ := private(reflect.ValueOf(h), "stack").(closer)
-	if stack == nil {
+	if h == nil {
 		return
 	}
-	device, _ := private(reflect.ValueOf(stack), "tun").(closer)
-	_ = stack.Close()
-	if device != nil {
-		wakeReader(device)
-		_ = device.Close()
-	}
+	_ = h.Close()
 }
 
 // private reads an unexported field of the struct a pointer points to.

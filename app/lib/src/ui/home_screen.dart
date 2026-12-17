@@ -85,6 +85,10 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
+                  if (app.showUpdateBanner) ...[
+                    const SizedBox(height: 8),
+                    _UpdateBanner(app: app),
+                  ],
                   SizedBox(height: compact ? 8 : 32),
                   _Status(app: app, buttonSize: compact ? 140 : 176),
                   SizedBox(height: compact ? 16 : 32),
@@ -292,6 +296,82 @@ class _SubscriptionCard extends StatelessWidget {
             Text(sub, style: TextStyle(color: muted, fontSize: 13)),
           ],
         ]),
+      ),
+    );
+  }
+}
+
+/// Compact banner shown on the main screen when a newer Tek release is available.
+class _UpdateBanner extends StatelessWidget {
+  const _UpdateBanner({required this.app});
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.current;
+    final theme = Theme.of(context);
+    final update = app.availableUpdate;
+    if (update == null && !app.updating) return const SizedBox.shrink();
+    final progress = app.updateProgress;
+    final pct = progress == null ? -1 : (progress * 100).round();
+
+    return Card(
+      color: TekColors.blue.withValues(alpha: 0.12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              const Icon(Icons.system_update_alt_rounded, color: TekColors.blue, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  app.installingUpdate
+                      ? s.updateInstalling
+                      : app.updating
+                          ? s.updateDownloading(pct)
+                          : s.updateAvailable(update!.version),
+                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (!app.updating) ...[
+                TextButton(
+                  onPressed: () => app.installAvailableUpdate(),
+                  child: Text(s.updateNow),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => app.dismissUpdateBanner(),
+                ),
+              ],
+            ]),
+            if (app.updating) ...[
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: app.installingUpdate ? null : progress,
+                    minHeight: 5,
+                    color: TekColors.blue,
+                  ),
+                ),
+              ),
+            ] else if (app.updateError != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                s.updateFailed,
+                style: const TextStyle(color: TekColors.red, fontSize: 12),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

@@ -61,7 +61,9 @@ Root: HKCU; Subkey: "Software\Classes\tek\DefaultIcon"; ValueType: string; Value
 Root: HKCU; Subkey: "Software\Classes\tek\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,Tek}"; Flags: nowait postinstall skipifsilent
+; Runs after both interactive installs and /SILENT in-app auto-updates so the
+; updated app opens back up right away.
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,Tek}"; Flags: nowait postinstall
 
 [Code]
 // Closes a running Tek before its files are replaced or removed. The core
