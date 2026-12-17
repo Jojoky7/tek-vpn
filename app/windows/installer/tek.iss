@@ -6,6 +6,11 @@
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif
+#if Pos("-", AppVersion) > 0
+  #define AppNumericVersion Copy(AppVersion, 1, Pos("-", AppVersion) - 1)
+#else
+  #define AppNumericVersion AppVersion
+#endif
 #define AppExe "Tek.exe"
 #define SourceDir "..\..\build\windows\x64\runner\Release"
 
@@ -17,7 +22,7 @@ AppVerName=Tek {#AppVersion}
 AppPublisher=TekVPN
 AppPublisherURL=https://tekvpn.com
 AppSupportURL=https://tekvpn.com
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#AppNumericVersion}
 VersionInfoProductName=Tek
 DefaultDirName={localappdata}\Programs\Tek
 DisableDirPage=yes
